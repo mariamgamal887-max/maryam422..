@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>محلل درجات الطلاب المتعثرين</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    background: linear-gradient(135deg, #e8f0fe, #f6f8fc);
+    color: #1f2937;
+    min-height: 100vh;
+  }
+  header {
+    background: #1e40af;
+    color: #fff;
+    text-align: center;
+    padding: 24px 12px;
+    box-shadow: 0 2px 8px rgba(0,0,0,.2);
+  }
+  header h1 { margin: 0; font-size: 1.8rem; }
+  main { max-width: 900px; margin: 24px auto; padding: 0 14px; }
+  .card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 20px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.08);
+  }
+  .card h2 { margin: 0 0 14px; font-size: 1.2rem; color: #1e40af; }
+  form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+  .field { flex: 1 1 200px; display: flex; flex-direction: column; gap: 6px; }
+  label { font-weight: 600; }
+  input {
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 1rem;
+  }
+  input:focus { outline: 2px solid #3b82f6; border-color: #3b82f6; }
+  button {
+    padding: 11px 22px;
+    border: 0;
+    border-radius: 8px;
+    font-size: 1rem;
+    cursor: pointer;
+    color: #fff;
+    background: #16a34a;
+  }
+  button:hover { filter: brightness(.92); }
+  button.danger { background: #dc2626; padding: 6px 12px; font-size: .85rem; }
+  #msg { margin-top: 10px; min-height: 1.4em; font-weight: 600; color: #dc2626; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; text-align: center; }
+  th, td { padding: 10px; border-bottom: 1px solid #e5e7eb; }
+  thead th { background: #1e40af; color: #fff; }
+  tbody tr:nth-child(even) { background: #f8fafc; }
+  tbody tr:hover { background: #eef2ff; }
+  .empty { color: #6b7280; padding: 14px; }
+  .badge {
+    display: inline-block; padding: 3px 10px; border-radius: 999px;
+    font-size: .85rem; font-weight: 600;
+  }
+  .badge.fail { background: #fee2e2; color: #b91c1c; }
+  .badge.ok { background: #dcfce7; color: #15803d; }
+  .badge.warn { background: #fef3c7; color: #b45309; }
+  .note { color: #6b7280; font-size: .9rem; margin-top: 10px; }
+  .new-avg { font-weight: 700; color: #15803d; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>محلل درجات الطلاب المتعثرين</h1>
+</header>
+
+<main>
+  
+  <section class="card">
+    <h2>إدخال بيانات الطالب</h2>
+    <form id="studentForm">
+      <div class="field">
+        <label for="studentId">رقم الطالب (ID)</label>
+        <input type="number" id="studentId" placeholder="مثال: 1001" min="1" required>
+      </div>
+      <div class="field">
+        <label for="studentAvg">متوسط الدرجات (Average)</label>
+        <input type="number" id="studentAvg" placeholder="من 0 إلى 100" min="0" max="100" step="0.01" required>
+      </div>
+      <button type="submit">إضافة</button>
+    </form>
+    <div id="msg"></div>
+  </section>
+
+  
+  <section class="card">
+    <h2>قائمة الطلاب</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>رقم الطالب</th><th>متوسط الدرجات</th><th>الحالة</th><th>حذف</th></tr>
+        </thead>
+        <tbody id="studentsBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  
+  <section class="card">
+    <h2>الطلاب المتعثرون (المتوسط من 40 إلى 49) وأثر درجات الرأفة</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>رقم الطالب</th><th>المتوسط الحالي</th><th>درجات الرأفة</th><th>المتوسط الجديد</th></tr>
+        </thead>
+        <tbody id="failingBody"></tbody>
+      </table>
+    </div>
+    <p class="note">تُضاف 5 درجات رأفة للطالب المتعثر، بشرط ألا يتجاوز المتوسط النهائي 50.</p>
+  </section>
+</main>
+
+<script>
+  const students = [];
+  const form = document.getElementById("studentForm");
+  const msg = document.getElementById("msg");
+  const studentsBody = document.getElementById("studentsBody");
+  const failingBody = document.getElementById("failingBody");
+
+  const MERCY = 5, MAX_AFTER = 50;
+  const isFailing = s => s.avg >= 40 && s.avg < 50;
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    const id = document.getElementById("studentId").value.trim();
+    const avg = parseFloat(document.getElementById("studentAvg").value);
+
+    if (id === "" || isNaN(avg)) { msg.textContent = "من فضلك أدخل بيانات صحيحة."; return; }
+    if (avg < 0 || avg > 100) { msg.textContent = "المتوسط يجب أن يكون بين 0 و 100."; return; }
+    if (students.some(s => s.id === id)) { msg.textContent = "رقم الطالب موجود بالفعل."; return; }
+
+    students.push({ id, avg });
+    msg.textContent = "";
+    form.reset();
+    document.getElementById("studentId").focus();
+    render();
+  });
+
+  function removeStudent(id) {
+    const i = students.findIndex(s => s.id === id);
+    if (i > -1) students.splice(i, 1);
+    render();
+  }
+
+  function render() {
+    
+    studentsBody.innerHTML = students.length ? "" :
+      '<tr><td colspan="4" class="empty">لا توجد بيانات بعد.</td></tr>';
+    students.forEach(s => {
+      let badge = '<span class="badge ok">ناجح</span>';
+      if (isFailing(s)) badge = '<span class="badge warn">متعثر</span>';
+      else if (s.avg < 40) badge = '<span class="badge fail">راسب</span>';
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${s.id}</td><td>${s.avg}</td><td>${badge}</td>
+        <td><button class="danger" type="button">حذف</button></td>`;
+      tr.querySelector("button").addEventListener("click", () => removeStudent(s.id));
+      studentsBody.appendChild(tr);
+    });
+
+    
+    const failing = students.filter(isFailing);
+    failingBody.innerHTML = failing.length ? "" :
+      '<tr><td colspan="4" class="empty">لا يوجد طلاب متعثرون.</td></tr>';
+    failing.forEach(s => {
+      const newAvg = Math.min(s.avg + MERCY, MAX_AFTER);
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td>${s.id}</td><td>${s.avg}</td><td>+${MERCY}</td>
+        <td class="new-avg">${Number(newAvg.toFixed(2))}</td>`;
+      failingBody.appendChild(tr);
+    });
+  }
+
+  render();
+</script>
+</body>
+</html>
